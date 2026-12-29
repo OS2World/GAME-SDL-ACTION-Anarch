@@ -73,7 +73,9 @@
   #define SFG_RAYCASTING_MAX_STEPS 18
   #define SFG_RAYCASTING_MAX_HITS 8
 
-  #include <emscripten.h>
+  #include "os2paths.h"
+#define SFG_SAVE_FILE_PATH os2_data_file("anarch", "anarch.sav", "anarch.sav")
+#include <emscripten.h>
 #endif
 
 /*
