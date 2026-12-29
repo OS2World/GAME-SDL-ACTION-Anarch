@@ -73,9 +73,7 @@
   #define SFG_RAYCASTING_MAX_STEPS 18
   #define SFG_RAYCASTING_MAX_HITS 8
 
-  #include "os2paths.h"
-#define SFG_SAVE_FILE_PATH os2_data_file("anarch", "anarch.sav", "anarch.sav")
-#include <emscripten.h>
+  #include <emscripten.h>
 #endif
 
 /*
@@ -97,6 +95,8 @@
 #define SDL_DISABLE_IMMINTRIN_H 1
 
 #include <stdio.h>
+#include "os2paths.h"
+#define SFG_SAVE_FILE_PATH os2_data_file("anarch", "anarch.sav", "anarch.sav")
 #include <SDL3/SDL.h>
 #include "sdl3_window_compat.h"
 
