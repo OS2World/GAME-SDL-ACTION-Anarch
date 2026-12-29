@@ -1,0 +1,27 @@
+# Makefile.os2 -- Anarch for ArcaOS/OS2 with SDL3
+SHELL    = sh
+CC       = gcc
+CXX      = g++
+SDL3DIR ?= ../../LIBs/LIB-SDL3
+CFLAGS   = -std=gnu99 -DGAME_LQ -O3 -mstackrealign -I. -I$(SDL3DIR)/sdl3/include $(EXTRA_CFLAGS)
+CXXFLAGS = $(CFLAGS)
+LDFLAGS  = -Zomf -Zhigh-mem -Zmap
+
+OBJS = main_sdl.obj
+
+all: anarch.exe dlls
+
+dlls:
+	cp $(SDL3DIR)/sdl3.dll .
+
+anarch.exe: $(OBJS) anarch.def
+	$(CC) $(LDFLAGS) -o $@ $(OBJS)  $(SDL3DIR)/package/out/sdl3.a -lm anarch.def
+
+%.obj: %.c
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+%.obj: %.cpp
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
+
+clean:
+	rm -f $(OBJS) anarch.exe anarch.map

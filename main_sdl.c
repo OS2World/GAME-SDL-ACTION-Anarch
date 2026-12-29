@@ -95,23 +95,24 @@
 #define SDL_DISABLE_IMMINTRIN_H 1
 
 #include <stdio.h>
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
+#include "sdl3_window_compat.h"
 
 #include "game.h"
 #include "sounds.h"
 
-const uint8_t *sdlKeyboardState;
+const bool *sdlKeyboardState;
 uint8_t webKeyboardState[SFG_KEY_COUNT];
 uint8_t sdlMouseButtonState = 0;
 int8_t sdlMouseWheelState = 0;
-SDL_GameController *sdlController;
+SDL_Gamepad *sdlController;
+SDL_AudioStream *audioStream;
 
 uint16_t sdlScreen[SFG_SCREEN_RESOLUTION_X * SFG_SCREEN_RESOLUTION_Y]; // RGB565
 
 SDL_Window *window;
 SDL_Renderer *renderer;
 SDL_Texture *texture;
-SDL_Surface *screenSurface;
 
 // now implement the Anarch API functions (SFG_*)
 
@@ -188,27 +189,26 @@ void SFG_getMouseOffset(int16_t *x, int16_t *y)
 #ifndef __EMSCRIPTEN__
   if (mouseMoved)
   {
-    int mX, mY;
+    float mX, mY;
 
     SDL_GetMouseState(&mX,&mY);
 
-    *x = mX - SFG_SCREEN_RESOLUTION_X / 2;
-    *y = mY - SFG_SCREEN_RESOLUTION_Y / 2;
-
-    SDL_WarpMouseInWindow(window,
-      SFG_SCREEN_RESOLUTION_X / 2, SFG_SCREEN_RESOLUTION_Y / 2);
+    (void)mX; (void)mY;
+    SDL_GetRelativeMouseState(&mX,&mY);
+    *x = (int16_t)mX;
+    *y = (int16_t)mY;
   }
 
   if (sdlController != NULL)
   {
     *x +=
-      (SDL_GameControllerGetAxis(sdlController,SDL_CONTROLLER_AXIS_RIGHTX) + 
-      SDL_GameControllerGetAxis(sdlController,SDL_CONTROLLER_AXIS_LEFTX)) /
+      (SDL_GetGamepadAxis(sdlController,SDL_GAMEPAD_AXIS_RIGHTX) + 
+      SDL_GetGamepadAxis(sdlController,SDL_GAMEPAD_AXIS_LEFTX)) /
       SDL_ANALOG_DIVIDER;
 
     *y +=
-      (SDL_GameControllerGetAxis(sdlController,SDL_CONTROLLER_AXIS_RIGHTY) + 
-      SDL_GameControllerGetAxis(sdlController,SDL_CONTROLLER_AXIS_LEFTY)) /
+      (SDL_GetGamepadAxis(sdlController,SDL_GAMEPAD_AXIS_RIGHTY) + 
+      SDL_GetGamepadAxis(sdlController,SDL_GAMEPAD_AXIS_LEFTY)) /
       SDL_ANALOG_DIVIDER;
   }
 #endif
@@ -225,7 +225,7 @@ int8_t SFG_keyPressed(uint8_t key)
 
   #define k(x) sdlKeyboardState[SDL_SCANCODE_ ## x]
   #define b(x) ((sdlController != NULL) && \
-    SDL_GameControllerGetButton(sdlController,SDL_CONTROLLER_BUTTON_ ## x))
+    SDL_GetGamepadButton(sdlController,SDL_GAMEPAD_BUTTON_ ## x))
 
   switch (key)
   {
@@ -235,21 +235,21 @@ int8_t SFG_keyPressed(uint8_t key)
     case SFG_KEY_DOWN: 
       return k(DOWN) || k(S) || k(KP_5) || k(KP_2) || b(DPAD_DOWN); break;
     case SFG_KEY_LEFT: return k(LEFT) || k(Q) || k(KP_4) || b(DPAD_LEFT); break;
-    case SFG_KEY_A: return k(J) || k(RETURN) || k(LCTRL) || k(RCTRL) || b(X) ||
-      b(RIGHTSTICK) || (sdlMouseButtonState & SDL_BUTTON_LMASK); break;
-    case SFG_KEY_B: return k(K) || k(LSHIFT) || b(B); break;
-    case SFG_KEY_C: return k(L) || b(Y); break;
-    case SFG_KEY_JUMP: return k(SPACE) || b(A); break;
+    case SFG_KEY_A: return k(J) || k(RETURN) || k(LCTRL) || k(RCTRL) || b(WEST) ||
+      b(RIGHT_STICK) || (sdlMouseButtonState & SDL_BUTTON_LMASK); break;
+    case SFG_KEY_B: return k(K) || k(LSHIFT) || b(EAST); break;
+    case SFG_KEY_C: return k(L) || b(NORTH); break;
+    case SFG_KEY_JUMP: return k(SPACE) || b(SOUTH); break;
     case SFG_KEY_STRAFE_LEFT: return k(A) || k(KP_7); break;
     case SFG_KEY_STRAFE_RIGHT: return k(D) || k(KP_9); break;
     case SFG_KEY_MAP: return k(TAB) || b(BACK); break;
     case SFG_KEY_CYCLE_WEAPON: return k(F) ||
       (sdlMouseButtonState & SDL_BUTTON_MMASK); break;
-    case SFG_KEY_TOGGLE_FREELOOK: return b(LEFTSTICK) ||
+    case SFG_KEY_TOGGLE_FREELOOK: return b(LEFT_STICK) ||
       (sdlMouseButtonState & SDL_BUTTON_RMASK); break;
     case SFG_KEY_MENU: return k(ESCAPE) || b(START); break;
     case SFG_KEY_NEXT_WEAPON:
-      if (k(P) || k(X) || b(RIGHTSHOULDER))
+      if (k(P) || b(RIGHT_SHOULDER))
         return 1;
 
 #define checkMouse(cmp)\
@@ -261,7 +261,7 @@ int8_t SFG_keyPressed(uint8_t key)
       break;
 
     case SFG_KEY_PREVIOUS_WEAPON:
-      if (k(O) || k(Y) || k(Z) || b(LEFTSHOULDER))
+      if (k(O) || k(Y) || k(Z) || b(LEFT_SHOULDER))
         return 1;
 
       checkMouse(<)
@@ -288,21 +288,21 @@ void mainLoopIteration()
   // hack, without it sound won't work because of shitty browser audio policies
 
   if (SFG_game.frame % 512 == 0)
-    SDL_PauseAudio(0);
+    SDL_ResumeAudioStreamDevice(audioStream);
 #endif
 
   while (SDL_PollEvent(&event)) // also automatically updates sdlKeyboardState
   {
-    if (event.type == SDL_MOUSEWHEEL)
+    if (event.type == SDL_EVENT_MOUSE_WHEEL)
     {
       if (event.wheel.y > 0)      // scroll up
         sdlMouseWheelState = 1;
       else if (event.wheel.y < 0) // scroll down
         sdlMouseWheelState = -1;
     }
-    else if (event.type == SDL_QUIT)
+    else if (event.type == SDL_EVENT_QUIT)
       running = 0;
-    else if (event.type == SDL_MOUSEMOTION)
+    else if (event.type == SDL_EVENT_MOUSE_MOTION)
       mouseMoved = 1; 
   }
 
@@ -315,7 +315,7 @@ void mainLoopIteration()
     SFG_SCREEN_RESOLUTION_X * sizeof(uint16_t));
 
   SDL_RenderClear(renderer);
-  SDL_RenderCopy(renderer,texture,NULL,NULL);
+  SDL_RenderTexture(renderer,texture,NULL,NULL);
   SDL_RenderPresent(renderer);
 }
 
@@ -353,6 +353,21 @@ void audioFillCallback(void *userdata, uint8_t *s, int l)
   }
 
   audioUpdateFrame = SFG_game.frame;
+}
+
+static void SDLCALL audioStreamCallback(void *userdata, SDL_AudioStream *stream, int additional, int total)
+{
+  uint8_t chunk[1024];
+  (void)total;
+  while (additional > 0)
+  {
+    int n = additional < (int)sizeof(chunk) ? additional : (int)sizeof(chunk);
+    n &= ~1;
+    if (n == 0) break;
+    audioFillCallback(userdata, chunk, n);
+    SDL_PutAudioStreamData(stream, chunk, n);
+    additional -= n;
+  }
 }
 
 void SFG_setMusic(uint8_t value)
@@ -395,7 +410,7 @@ int main(int argc, char *argv[])
   uint8_t argForceFullscreen = 0;
 
 #ifndef __EMSCRIPTEN__
-  argForceFullscreen = 1;
+  argForceFullscreen = 0;  /* OS/2: start in a window, Alt+Enter for full screen */
 #endif
 
   for (uint8_t i = 0; i < SFG_KEY_COUNT; ++i)
@@ -443,20 +458,17 @@ int main(int argc, char *argv[])
 
   puts("SDL: initializing SDL");
 
-  SDL_Init(SDL_INIT_AUDIO | SDL_INIT_JOYSTICK);
+  SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD);
 
-  window =
-    SDL_CreateWindow("Anarch", SDL_WINDOWPOS_UNDEFINED,
-    SDL_WINDOWPOS_UNDEFINED, SFG_SCREEN_RESOLUTION_X, SFG_SCREEN_RESOLUTION_Y,
-    SDL_WINDOW_SHOWN); 
-
-  renderer = SDL_CreateRenderer(window,-1,0);
+  window = CompatCreateWindow("Anarch", SFG_SCREEN_RESOLUTION_X, SFG_SCREEN_RESOLUTION_Y, 0, 0);
+  renderer = SDL_CreateRenderer(window,NULL);
+  SDL_SetRenderLogicalPresentation(renderer, SFG_SCREEN_RESOLUTION_X, SFG_SCREEN_RESOLUTION_Y,
+    SDL_LOGICAL_PRESENTATION_LETTERBOX);
 
   texture =
     SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STATIC,
     SFG_SCREEN_RESOLUTION_X,SFG_SCREEN_RESOLUTION_Y);
-
-  screenSurface = SDL_GetWindowSurface(window);
+  SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
 
 #if SFG_FULLSCREEN
   argForceFullscreen = 1;
@@ -465,12 +477,17 @@ int main(int argc, char *argv[])
   if (!argForceWindow && argForceFullscreen)
   {
     puts("SDL: setting fullscreen");
-    SDL_SetWindowFullscreen(window,SDL_WINDOW_FULLSCREEN_DESKTOP);
+    SDL_SetWindowFullscreen(window,true);
   }
 
   sdlKeyboardState = SDL_GetKeyboardState(NULL);
 
-  sdlController = SDL_GameControllerOpen(0);
+  {
+    int count = 0;
+    SDL_JoystickID *pads = SDL_GetGamepads(&count);
+    sdlController = count > 0 ? SDL_OpenGamepad(pads[0]) : NULL;
+    SDL_free(pads);
+  }
 
 #if !SFG_OS_IS_MALWARE
   signal(SIGINT,handleSignal);
@@ -478,38 +495,24 @@ int main(int argc, char *argv[])
   signal(SIGTERM,handleSignal);
 #endif
 
-  SDL_AudioSpec audioSpec;
-
-  SDL_memset(&audioSpec, 0, sizeof(audioSpec));
-  audioSpec.callback = audioFillCallback;
-  audioSpec.freq = 8000;
-  audioSpec.format = AUDIO_S16;
-  audioSpec.channels = 1;
-#if defined(__EMSCRIPTEN__)
-  audioSpec.samples = 1024;
-#elif defined(__OS2__)
-  audioSpec.samples = 512; // DART needs a larger buffer than the default 256
-#else
-  audioSpec.samples = 256;
-#endif
-
-  if (SDL_OpenAudio(&audioSpec,NULL) < 0)
-    printf("SDL: could not initialize audio: %s\n", SDL_GetError());
-
   for (int16_t i = 0; i < SFG_SFX_SAMPLE_COUNT; ++i)
     audioBuff[i] = 0;
 
-  SDL_PauseAudio(0);
+  {
+    SDL_AudioSpec audioSpec = { SDL_AUDIO_S16, 1, 8000 };
+    audioStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &audioSpec,
+      audioStreamCallback, NULL);
+    if (!audioStream)
+      printf("SDL: could not initialize audio: %s\n", SDL_GetError());
+    else
+      SDL_ResumeAudioStreamDevice(audioStream);
+  }
 
   running = 1;
 
-  SDL_ShowCursor(0);
+  SDL_HideCursor();
 
-  SDL_PumpEvents();
-  SDL_GameControllerUpdate();
-
-  SDL_WarpMouseInWindow(window,
-    SFG_SCREEN_RESOLUTION_X / 2, SFG_SCREEN_RESOLUTION_Y / 2);
+  SDL_SetWindowRelativeMouseMode(window, true);
 
 #ifdef __EMSCRIPTEN__
   emscripten_set_main_loop(mainLoopIteration,0,1);
@@ -520,12 +523,13 @@ int main(int argc, char *argv[])
 
   puts("SDL: freeing SDL");
 
-  SDL_GameControllerClose(sdlController);
-  SDL_PauseAudio(1);
-  SDL_CloseAudio();
+  if (sdlController)
+    SDL_CloseGamepad(sdlController);
+  SDL_DestroyAudioStream(audioStream);
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(renderer); 
   SDL_DestroyWindow(window); 
+  SDL_Quit();
 
   puts("SDL: ending");
 

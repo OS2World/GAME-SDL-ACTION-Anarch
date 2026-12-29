@@ -1,3 +1,15 @@
+# Anarch for ArcaOS and OS/2 (SDL3)
+
+A very small public domain 1990s style first person shooter.
+
+* Original: https://gitlab.com/drummyfish/anarch by Miloslav Ciz (drummyfish)
+* Licence: CC0-1.0
+* **Alt+Enter** switches between full screen and window, **Ctrl+X** quits.
+* Build on ArcaOS with `compile.cmd`; it needs the SDL3 tree in `LIBs/LIB-SDL3` next to this repository.
+* Tried only in an ArcaOS virtual machine; SDL3 for OS/2 is still an alpha port.
+
+---
+
 # Anarch
 
 ![](media/logo_big.png)
